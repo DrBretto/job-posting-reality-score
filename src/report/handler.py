@@ -34,6 +34,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 from src.common.models import (
+    AdmissionState,
     Band,
     CanonicalJob,
     ChangeEvent,
@@ -1060,6 +1061,36 @@ def _event_json(event: ChangeEvent) -> dict:
     return body
 
 
+def _admission_diagnostic(inp: ReportInput) -> dict:
+    """Only the provider names in discovery's by_state lists are source text.
+
+    This is the cumulative discovery registry, not the population evaluated today. A name
+    can occur here alone. Keep it in its own slot so even a company called "Real" cannot
+    excuse a generated assertion elsewhere in the report.
+    """
+    summary = inp.coverage.admission_summary if inp.coverage else {}
+    if summary == {}:
+        return {}
+    degraded = inp.evaluation.get("cohort") == "fresh" and not inp.evaluation.get("complete")
+    try:
+        groups = summary.get("by_state", {}) if isinstance(summary, dict) else None
+        if not isinstance(groups, dict) or any(
+            state not in AdmissionState or not isinstance(names, list)
+            or not all(isinstance(name, str) for name in names)
+            for state, names in groups.items()
+        ):
+            raise NeverFakeViolation("invalid discovery admission names or states")
+        # Do not apply any source exemption to the policy, counts or other metadata.
+        assert_no_banned_vocab(json.dumps({k: v for k, v in summary.items() if k != "by_state"}))
+    except NeverFakeViolation:
+        if not degraded:
+            raise
+        # The durable discovery receipt is untouched. A bad diagnostic must not take
+        # down ReportIncomplete too. The rest of the report still passes the full guard.
+        return {"withheld": True}
+    return summary
+
+
 def _assert_report_language(markdown: str, report_json: dict, inp: ReportInput) -> None:
     """Fail the report on any guarded word the SYSTEM wrote; excuse only words inside source text.
 
@@ -1070,6 +1101,17 @@ def _assert_report_language(markdown: str, report_json: dict, inp: ReportInput) 
     word, and the scan no longer rewrites the whole report once per source value, which cost
     seconds on a 2.7 MB report inside a 90-second function.
     """
+    # These are editorial phrases even when an unrelated source contains identical text.
+    for event in inp.events:
+        if event.event_type in _CHANGE_PHRASE:
+            assert_no_banned_vocab(_CHANGE_PHRASE[event.event_type])
+        if event.event_type in _JOB_SCOPED and event.notes and _BANNED_RE.search(event.notes):
+            # The differ quotes one kind of source field in job notes, a closed department.
+            # No employer name anywhere in the report licenses an accusation in a note.
+            quotes = set()
+            if event.event_type == ChangeEventType.DISAPPEARED:
+                quotes = {f"department segment {_segment_form(v)!r}" for v in inp.state_source_text}
+            _assert_only_sourced_vocab(event.notes, quotes)
     excusing: set[str] = set()
     for value in _source_values(inp):
         excusing.update(form for form in _rendered_forms(value) if form and _BANNED_RE.search(form))
@@ -1650,11 +1692,16 @@ def render_report(inp: ReportInput) -> tuple[str, dict]:
             f"{inp.dedup.get('links_blocked_as_distinct_requisitions', 0)}",
             "",
         ]
-    if cov is not None and cov.admission_summary:
+    admission = _admission_diagnostic(inp)
+    previews = {}
+    if admission:
         lines += ["## Newly discovered sources", ""]
-        for state, employers in sorted(cov.admission_summary.get("by_state", {}).items()):
-            lines.append(f"- {state}: {len(employers)} ({', '.join(employers[:8])}"
-                         + (", …" if len(employers) > 8 else "") + ")")
+        if admission.get("withheld"):
+            lines.append("Admission diagnostic withheld after validation failed. See discovery coverage.")
+        for state, names in sorted(admission.get("by_state", {}).items()):
+            # Guard all generated prose first. Fill only these precise slots with source names.
+            previews[len(lines)] = names[:8]
+            lines.append(f"- {state}: {len(names)} ({{names}}" + (", …" if len(names) > 8 else "") + ")")
         lines.append("")
     if cov is not None and cov.attributions:
         lines += ["## Source attribution", ""]
@@ -1739,7 +1786,7 @@ def render_report(inp: ReportInput) -> tuple[str, dict]:
                 "credential_gated": cov.credential_gated,
                 "inaccessible": cov.inaccessible,
                 "previously_unseen_employers": sorted(cov.previously_unseen_employers),
-                "admission_summary": cov.admission_summary,
+                "admission_summary": {k: v for k, v in admission.items() if k != "by_state"},
                 "attributions": sorted(set(cov.attributions)),
                 "policy_projection_note": cov.policy_projection_note,
                 # The projection's own state, as a structured record rather than only a sentence,
@@ -1763,6 +1810,12 @@ def render_report(inp: ReportInput) -> tuple[str, dict]:
     }
 
     _assert_report_language(markdown, report_json, inp)
+    # Only typed employer names enter these slots. They confer no global exemption.
+    if "by_state" in admission:
+        report_json["coverage"]["admission_summary"]["by_state"] = admission["by_state"]
+        for index, names in previews.items():
+            lines[index] = lines[index].format(names=", ".join(_md_text(name) for name in names))
+        markdown = "\n".join(lines)
     return markdown, report_json
 
 
