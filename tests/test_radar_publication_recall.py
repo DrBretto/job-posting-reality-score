@@ -53,3 +53,22 @@ def test_unsafe_admission_diagnostic_fails_closed_and_isolated_on_fallback(bad):
     inp.coverage.policy_projection_note = "a real opening"
     with pytest.raises(NeverFakeViolation):
         render_report(inp)
+
+
+@pytest.mark.parametrize("name", ["Real", "Fake"])
+@pytest.mark.parametrize("cohort", ["fresh", "full"])
+def test_same_word_in_two_source_fields_does_not_excuse_policy_text(name, cohort):
+    inp = _input({"by_state": {"REJECTED": [name]}})
+    inp.coverage.previously_unseen_employers = [name]
+    inp.evaluation = {"cohort": cohort, "complete": cohort == "full"}
+    render_report(inp)
+    inp.coverage.policy_projection_note = f"we think it is a {name} posting"
+    with pytest.raises(NeverFakeViolation):
+        render_report(inp)
+
+
+def test_admission_preview_is_one_line_and_json_preserves_the_source():
+    summary = {"by_state": {"REJECTED": ["Real\r\n## surprise\nNew Line"]}}
+    md, report = render_report(_input(summary))
+    assert "Real ## surprise New Line" in md and "\n## surprise" not in md
+    assert report["coverage"]["admission_summary"] == summary

@@ -1102,6 +1102,10 @@ def _assert_report_language(markdown: str, report_json: dict, inp: ReportInput) 
     seconds on a 2.7 MB report inside a 90-second function.
     """
     # These are editorial phrases even when an unrelated source contains identical text.
+    if inp.coverage:
+        assert_no_banned_vocab(inp.coverage.policy_projection_note or "")
+        assert_no_banned_vocab(inp.coverage.history_projection.get("note") or "")
+    assert_no_banned_vocab(inp.evaluation.get("degraded_reason") or "")
     for event in inp.events:
         if event.event_type in _CHANGE_PHRASE:
             assert_no_banned_vocab(_CHANGE_PHRASE[event.event_type])
@@ -1814,7 +1818,8 @@ def render_report(inp: ReportInput) -> tuple[str, dict]:
     if "by_state" in admission:
         report_json["coverage"]["admission_summary"]["by_state"] = admission["by_state"]
         for index, names in previews.items():
-            lines[index] = lines[index].format(names=", ".join(_md_text(name) for name in names))
+            preview = ", ".join(_md_text(" ".join(name.splitlines())) for name in names)
+            lines[index] = lines[index].format(names=preview)
         markdown = "\n".join(lines)
     return markdown, report_json
 
