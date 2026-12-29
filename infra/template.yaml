@@ -785,12 +785,25 @@ Resources:
     Type: AWS::CloudWatch::Alarm
     Properties:
       AlarmName: jprs-A2-missed-run
-      AlarmDescription: A2 - collectors did not run today (NO-RUN heartbeat). Custom metric CollectRunSuccess missing/0.
-      Namespace: JPRS
-      MetricName: CollectRunSuccess
-      Statistic: Sum
-      Period: 86400
-      EvaluationPeriods: 1
+      AlarmDescription: A2 - no collector invocation for 27 hourly periods. Check enumeration, queue and collectors.
+      # FILL prevents old sparse points outside the window from masking a missed run.
+      Metrics:
+        - Id: activity
+          ReturnData: false
+          MetricStat:
+            Metric:
+              Namespace: AWS/Lambda
+              MetricName: Invocations
+              Dimensions:
+                - Name: FunctionName
+                  Value: !Ref CollectorFunction
+            Period: 3600
+            Stat: Sum
+        - Id: hourly
+          Expression: FILL(activity, 0)
+          ReturnData: true
+      EvaluationPeriods: 27
+      DatapointsToAlarm: 27
       Threshold: 1
       ComparisonOperator: LessThanThreshold
       TreatMissingData: breaching
@@ -800,12 +813,25 @@ Resources:
     Type: AWS::CloudWatch::Alarm
     Properties:
       AlarmName: jprs-A3-report-not-assembled
-      AlarmDescription: A3 - no report today. Custom metric ReportComplete missing/0. Distinguishes assembly failure from a quiet day.
-      Namespace: JPRS
-      MetricName: ReportComplete
-      Statistic: Sum
-      Period: 86400
-      EvaluationPeriods: 1
+      AlarmDescription: A3 - no successful assembly for 27 hourly periods. Check execution history and report artifacts.
+      # FILL prevents old sparse points outside the window from masking a missed run.
+      Metrics:
+        - Id: activity
+          ReturnData: false
+          MetricStat:
+            Metric:
+              Namespace: AWS/States
+              MetricName: ExecutionsSucceeded
+              Dimensions:
+                - Name: StateMachineArn
+                  Value: !Ref DailyAssembleStateMachine
+            Period: 3600
+            Stat: Sum
+        - Id: hourly
+          Expression: FILL(activity, 0)
+          ReturnData: true
+      EvaluationPeriods: 27
+      DatapointsToAlarm: 27
       Threshold: 1
       ComparisonOperator: LessThanThreshold
       TreatMissingData: breaching

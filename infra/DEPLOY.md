@@ -214,17 +214,26 @@ posting it did not evaluate, and a crashed round publishes a `degraded` fresh-co
 `ReportIncomplete`. The digest subject says `[partial]` / `[degraded]`. Watch `delivery_mode` and
 `evaluation` in `daily_report.json`.
 
-**`jprs-ops-alerts` had NO subscription on 2026-11-11**, so A7 (which did fire every failed day) reached
-nobody. Re-subscribing sends a confirmation email that must be clicked.
+### Daily heartbeat alarms
 
-**Do not rely on `jprs-A3-report-not-assembled` to tell you the report failed.** It watches custom
-metric `JPRS/ReportComplete`, which has never been published — zero datapoints since the alarm was
-created. It latched into ALARM on 2026-07-31 because missing data is treated as breaching, and
-CloudWatch notifies only on state transitions, so it has never sent anything and did not fire
-through four consecutive failed days. `jprs-A2-missed-run` / `CollectRunSuccess` is in the same
-state. `ReportFunction` already holds `cloudwatch:PutMetricData` scoped to namespace `JPRS`, so a
-publisher needs no IAM change — note that a custom metric costs about $0.30/month, and that the
-`TreatMissingData: breaching` + `EvaluationPeriods: 1` configuration is what latched it.
+The two unpublished custom signals have been replaced by one AWS service metric per
+standard-resolution alarm. A2 watches collector Lambda invocations. A3 watches successful
+daily Step Functions executions. A7 separately detects failed executions. All three use
+the existing ops topic. Verify a confirmed subscription and end-to-end delivery separately.
+
+CloudWatch evaluates the last 27 complete hourly bins each hour. FILL supplies zero for
+sparse hours, avoiding [older samples](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/alarms-and-missing-data.html)
+masking an absence. All 27 sums must be below one. A 07:00 collection normally keeps A2
+healthy through 10:00 the next day. If nothing else runs, expect a breach at the 11:00
+evaluation. For 09:00 assembly the corresponding hour is 13:00. These are approximate
+local times. Clock changes and delayed or manual runs move the window. A new positive
+hour clears the alarm at the next evaluation that includes it. Repeated missed days
+during one outage do not generate daily notifications.
+
+For A2, inspect enumeration, queue depth and collector errors. One invocation suffices
+even if the board returns no jobs or the invocation fails. For A3, check execution
+history, the persisted report and delivery marker. Partial or degraded reports can still
+complete the workflow. Verify inbox receipt separately.
 
 ## Release gate — compare against what is live, declare any infrastructure change
 
