@@ -31,15 +31,18 @@ from dataclasses import dataclass, field
 
 from src.candidate.location import (
     ATTENDANCE_REQUIRED_RE,
+    BOSTON_TRAVEL_RE,
+    RemoteScope,
     WorksiteClass,
     best_worksite,
     find_residency_restriction,
     parse_places,
+    remote_scope,
 )
 from src.common.models import CanonicalJob, ScreenOutcome, VerificationState
 from src.common.normalize import normalize_title_for_matching
 
-SCREENING_RULESET_VERSION = "1.7.0"
+SCREENING_RULESET_VERSION = "1.8.0"
 
 
 # --------------------------------------------------------------------------------------------------
@@ -701,22 +704,10 @@ _SOFTWARE_ROLE_RE = re.compile(
 # documents why the replacement refuses to answer a drive-time question it cannot measure.
 _REMOTE_RE = re.compile(
     r"\b(remote|work from home|wfh|distributed|anywhere|telecommut)\b", re.I)
-_US_REMOTE_RE = re.compile(
-    r"\b(remote[,\s-]*(?:us|usa|u\.s\.?|united states)|us[- ]remote|"
-    r"(?:us|usa|united states)[,\s-]*remote|remote \(us\)|anywhere in the (?:us|united states))\b",
-    re.I,
-)
 _ONSITE_REQUIRED_RE = re.compile(
     r"\b(on[- ]?site|in[- ]office|hybrid|\d+ days? (?:per|a) week in|"
     r"relocat(?:e|ion) (?:required|to)|must (?:be|reside) (?:located )?in)\b", re.I,
 )
-_NON_US_ONLY_RE = re.compile(
-    r"\b(canada|united kingdom|\buk\b|europe|emea|eu only|eu|eea|european union|ireland|germany|"
-    r"france|spain|poland|"
-    r"netherlands|sweden|india|singapore|australia|brazil|mexico|latam|apac|japan|israel)\b", re.I,
-)
-
-
 # ---- human-first holds and voice/telephony (operator rules of 2026-10-12 and 2026-10-17) --------
 # Prefix carried by every hold reason, so the report and any reader can tell "held under the
 # human-first rule" from an ordinary check without parsing prose.
@@ -1388,11 +1379,9 @@ def screen_job(job: CanonicalJob) -> ScreenResult:
         p.label for p in places if p.worksite == worksite
     ) or location_blob[:80] or "<no location stated>"
 
-    remote_ok = bool(_US_REMOTE_RE.search(location_blob)) or (
-        bool(_REMOTE_RE.search(location_blob)) and not _NON_US_ONLY_RE.search(location_blob)
-    )
-    if not remote_ok and job.remote_hybrid_language.value == "REMOTE":
-        remote_ok = not _NON_US_ONLY_RE.search(location_blob)
+    scope, region_evidence = remote_scope(location_blob, job.description_text)
+    remote = bool(_REMOTE_RE.search(location_blob)) or job.remote_hybrid_language.value == "REMOTE"
+    remote_ok = remote and scope not in (RemoteScope.FOREIGN, RemoteScope.HOME_EXCLUDED)
 
     # Mandatory attendance, polarity-aware: "there is no in-office requirement" must not read as one.
     attendance_findings = collect_findings(
@@ -1414,6 +1403,9 @@ def screen_job(job: CanonicalJob) -> ScreenResult:
             worksite = from_body
             worksite_label = attendance_required[0].context[:120]
 
+    boston = mandatory(collect_findings(
+        all_segments, BOSTON_TRAVEL_RE, _ROLE_SECTIONS + (Section.TITLE, Section.BENEFITS),
+    ))
     residency = find_residency_restriction(job.description_text)
 
     if residency is not None:
@@ -1424,17 +1416,32 @@ def screen_job(job: CanonicalJob) -> ScreenResult:
             f"{', '.join(residency.states)}, which does not include New Hampshire; a remote label "
             "does not make this role available from New Hampshire",
         ))
+    elif scope == RemoteScope.HOME_EXCLUDED:
+        result.exclusions.append(RuleHit(
+            "location-residency", ScreenOutcome.EXCLUDED.value, region_evidence[:160], "location",
+            "the posting explicitly excludes New Hampshire",
+        ))
+    elif boston:
+        result.exclusions.append(RuleHit(
+            "location-eligibility", ScreenOutcome.EXCLUDED.value, boston[0].context,
+            boston[0].section, "required Boston work travel or commuting is excluded",
+        ))
+    elif remote_ok and scope == RemoteScope.VERIFY:
+        result.pending_checks.append(RuleHit(
+            "location-eligibility", ScreenOutcome.PENDING_CHECK.value, location_blob[:160], "location",
+            "the remote region may include the US; confirm employment from New Hampshire",
+        ))
     elif worksite == WorksiteClass.NON_US and not remote_ok:
         result.exclusions.append(RuleHit(
             "location-eligibility", ScreenOutcome.EXCLUDED.value, worksite_label, "location",
             "the stated worksite is outside the US and no US-remote eligibility is stated",
         ))
-    elif bool(_NON_US_ONLY_RE.search(location_blob)) and not remote_ok and worksite in (
-        WorksiteClass.UNKNOWN, WorksiteClass.NON_US,
+    elif scope == RemoteScope.FOREIGN and (
+        remote or worksite in (WorksiteClass.UNKNOWN, WorksiteClass.NON_US)
     ):
         result.exclusions.append(RuleHit(
-            "location-eligibility", ScreenOutcome.EXCLUDED.value, location_blob[:160], "location",
-            "location is outside the US with no US-remote eligibility stated",
+            "location-eligibility", ScreenOutcome.EXCLUDED.value, region_evidence[:160], "location",
+            "the location or stated residency restriction does not offer US remote work",
         ))
     elif remote_ok:
         # Genuinely remote and not residency-restricted. The employer's own city is irrelevant:

@@ -414,3 +414,97 @@ _NON_US_PLACE_RE = re.compile(
     r"melbourne|tokyo|seoul|shanghai|beijing|sao paulo|buenos aires|mexico city)\b",
     re.I,
 )
+
+
+# Shared by the screener and fit scorer. A remote job may list eligible places in any
+# order, including a second country on a separate provider field. Regional reach is
+# weaker evidence than a named country and must remain visible for verification.
+class RemoteScope(str, Enum):
+    US = "US"
+    VERIFY = "VERIFY"
+    FOREIGN = "FOREIGN"
+    HOME_EXCLUDED = "HOME_EXCLUDED"
+    UNSPECIFIED = "UNSPECIFIED"
+
+
+_US = r"(?:united states(?: of america)?|u\.?s\.?(?:a\.?)?)"
+_US_TERRITORY = re.compile(
+    rf"\b(?:virgin islands,?\s+{_US}|{_US}\s+(?:minor outlying|virgin) islands)\b", re.I)
+_US_OPTION = re.compile(rf"\b{_US}\b(?![. -]*(?:time ?zones?|hours)\b)", re.I)
+_REGION_OPTION = re.compile(
+    r"\b(?:north america|americas|worldwide|global|anywhere in the world)\b", re.I)
+_FOREIGN = (
+    r"canada|united kingdom|uk|europe|emea|ireland|sweden|netherlands|germany|france|"
+    r"spain|portugal|poland|italy|belgium|denmark|norway|finland|switzerland|austria|eea|eu|"
+    r"european union|european economic area|apac|czechia|czech republic|romania|serbia|croatia|"
+    r"greece|hungary|bulgaria|estonia|latvia|lithuania|ukraine|israel|south africa|india|"
+    r"singapore|japan|australia|new zealand|(?:latin|south|central) america|latam|mexico|"
+    r"brazil|argentina|colombia|chile|peru"
+)
+_FOREIGN_OPTION = re.compile(rf"\b(?:{_FOREIGN})\b", re.I)
+_US_DENIED = re.compile(
+    rf"\b(?:(?:no|not|non|excluding|except|outside(?: of)?|excludes?)\s*[-:]?\s*"
+    rf"(?:the )?{_US}\b|{_US}[- ](?:applicants? |candidates? |residents? )?"
+    r"(?:excluded|ineligible|not (?:eligible|accepted|supported)))\b", re.I)
+_APPLICANT_LIMIT = re.compile(
+    rf"\b(?:no (?:{_US}[- ](?:based )?|american )(?:applicants?|candidates?|residents?)|"
+    rf"{_US}[- ](?:applicants?|candidates?|residents?) (?:are )?(?:excluded|ineligible|"
+    r"not (?:eligible|accepted|supported))|canadian (?:residents?|applicants?) only)\b", re.I)
+_NH_DENIED = re.compile(
+    r"\b(?:(?:except(?: for)?|excluding|excludes?|cannot hire in|not (?:hiring|available) in)"
+    r"\s*:?\s*(?:new hampshire|nh)|(?:new hampshire|nh) (?:is )?(?:excluded|ineligible))\b",
+    re.I)
+_FOREIGN_LIMIT = re.compile(
+    r"\b(?:(?:(?:must|need to|required to) (?:be (?:based|located|resident)|live|reside) in|"
+    r"(?:only (?:hire|hiring)|hiring only) in|(?:restricted|limited|open only) to)"
+    r"\s+(?:candidates? (?:based |located )?in )?(?:the )?"
+    rf"(?P<country>{_FOREIGN})\b|(?:{_FOREIGN})[- ]only\b"
+    r"(?![- ](?:customers?|holidays?|clients?|benefits?|hours?|time zones?|markets?)))", re.I)
+
+
+def remote_scope(location: str, description: str | None) -> tuple[RemoteScope, str]:
+    """Read all alternatives together and return the evidence for a restriction."""
+    body = description or ""
+    for pattern in (_NH_DENIED, _APPLICANT_LIMIT):
+        match = pattern.search(location) or pattern.search(body)
+        if match:
+            scope = RemoteScope.HOME_EXCLUDED if pattern is _NH_DENIED else RemoteScope.FOREIGN
+            return scope, match.group()
+    if _US_DENIED.search(location):
+        return RemoteScope.FOREIGN, location
+    # A territory name is one location. Keep any separate United States option.
+    options = _US_TERRITORY.sub(" ", location)
+    us = _US_OPTION.search(options)
+    regional = _REGION_OPTION.search(options)
+    if us or regional:
+        for text in (location, body):
+            for match in _FOREIGN_LIMIT.finditer(text):
+                # "Must reside in Canada or the US" offers both. "US/Canada only"
+                # restricts the list as a whole, not just its last entry.
+                prefix = text[max(0, match.start() - 80):match.start()]
+                if re.search(r"\b(?:not|no longer)\s+$", prefix, re.I):
+                    continue
+                if re.search(rf"\b{_US}\s*(?:[,/&]|and|or)\s*$", prefix, re.I):
+                    continue
+                tail = text[match.end():match.end() + 120]
+                if match.group("country") and re.match(r"\s*(?:[,/&]|or\b|and\b)", tail, re.I):
+                    alternatives = re.split(r"[;!\n]|\.\s+", tail, maxsplit=1)[0]
+                    if _US_OPTION.search(alternatives) or _REGION_OPTION.search(alternatives):
+                        continue
+                return RemoteScope.FOREIGN, match.group()
+        return (RemoteScope.US if us else RemoteScope.VERIFY), location
+    if _FOREIGN_OPTION.search(location) or options != location:
+        return RemoteScope.FOREIGN, location
+    return RemoteScope.UNSPECIFIED, location
+
+
+# Required work travel includes occasional trips. The caller applies clause-level
+# polarity, so optional social events and negated requirements stay distinct.
+BOSTON_TRAVEL_RE = re.compile(
+    r"\b(?:(?:must|will|need to|required to|expected to|mandatory|required)\s+"
+    r"(?:(?:occasionally|regularly|also|be able to|make|quarterly|annual)\s+){0,2}"
+    r"(?:travel|trips?|visits?|attend|commute|work (?:in|at|from))"
+    r"[^.;!?\n]{0,45}\bboston\b|"
+    r"(?:(?:travel|trips?|visits?|attendance|commut(?:e|ing))\s+(?:to|in|at)\s+"
+    r"(?:the |our )?boston|boston (?:travel|trips?|visits?|attendance))"
+    r"(?:,? MA)?(?: office)?(?: (?:is|are))? (?:required|mandatory|expected)\b)", re.I)

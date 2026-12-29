@@ -19,6 +19,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from src.candidate.location import RemoteScope, remote_scope
 from src.common.normalize import normalize_title_for_matching
 from src.common.models import (
     Band,
@@ -34,11 +35,11 @@ from src.common.models import (
 )
 
 SCORING_PROFILE_VERSION = "1.2.0"
-FIT_RULESET_VERSION = "1.3.0"
+FIT_RULESET_VERSION = "1.4.0"
 
 # Per-dimension scorer versions (independent semver, stamped onto each emitted score).
 _V = {
-    "brett_fit": "1.3.0",
+    "brett_fit": FIT_RULESET_VERSION,
     "freshness": "1.0.0",
     "hiring_activity_evidence": "1.0.0",
     "repost_churn_pattern": "1.0.0",
@@ -172,18 +173,6 @@ _LOCAL_LOCATION_RE = re.compile(
     r"portsmouth|manchester|nashua|concord)\b",
     re.I,
 )
-_US_ELIGIBLE_RE = re.compile(
-    r"\b(united states|u\.?s\.?a?|north america|anywhere|global)\b", re.I
-)
-_NON_US_RE = re.compile(
-    r"\b(canada|united kingdom|uk|europe|emea|ireland|sweden|netherlands|germany|france|"
-    r"spain|portugal|poland|italy|belgium|denmark|norway|finland|switzerland|austria|eea|eu|"
-    r"european union|european economic area|"
-    r"czechia|czech republic|romania|serbia|croatia|greece|hungary|bulgaria|estonia|"
-    r"latvia|lithuania|ukraine|israel|south africa|india|singapore|japan|australia|"
-    r"new zealand|latin america|latam|mexico|brazil|argentina|colombia|chile|peru)\b",
-    re.I,
-)
 _REMOTE_BODY_RE = re.compile(
     r"\b(location\s*:?\s*remote|available for remote work|remote role|fully remote|remote-first|"
     r"work remotely|home-based|distributed team)\b",
@@ -276,23 +265,27 @@ def _canonical_field_ref(job_id: str, field_name: str, as_of: datetime | None) -
 
 def _geography(job: CanonicalJob) -> tuple[str, float, bool]:
     """Return (classification, adjustment, ineligible) for Brett's remote/NH/MA search."""
-    location = f"{job.raw_location or ''} {job.canonical_location}".strip()
+    location = " ".join(filter(None, [job.raw_location, job.canonical_location,
+                                      *job.secondary_locations]))
     local = bool(_LOCAL_LOCATION_RE.search(location))
-    us_eligible = bool(_US_ELIGIBLE_RE.search(location))
+    scope, _ = remote_scope(location, job.description_text)
     says_remote = bool(re.search(r"\bremote\b", location, re.I))
-    non_us = bool(_NON_US_RE.search(location))
     body_remote = bool(_REMOTE_BODY_RE.search(job.description_text or ""))
     effective_remote = job.remote_hybrid_language.value == "REMOTE" or says_remote or body_remote
 
+    if scope == RemoteScope.HOME_EXCLUDED:
+        return "new-hampshire-excluded", 0.0, True
     if effective_remote:
-        if non_us and not us_eligible:
+        if scope == RemoteScope.FOREIGN:
             return "remote-outside-us", 0.0, True
+        if scope == RemoteScope.VERIFY:
+            return "remote-eligibility-unconfirmed", 0.0, False
         return "remote-compatible", 0.05, False
     if local:
         return "nh-ma-compatible", 0.05, False
     if job.remote_hybrid_language.value in ("HYBRID", "ONSITE"):
         return "nonlocal-hybrid-or-onsite", 0.0, True
-    if non_us and not us_eligible:
+    if scope == RemoteScope.FOREIGN:
         return "outside-us", 0.0, True
     canonical = (job.canonical_location or "").strip()
     if canonical and _US_WIDE_ONLY_RE.fullmatch(canonical):

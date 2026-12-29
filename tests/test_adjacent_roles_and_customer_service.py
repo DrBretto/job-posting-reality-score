@@ -343,7 +343,8 @@ def test_the_ruleset_version_records_the_change():
     # than loosened: its point is that a behavior change moves the version, and this one did.
     # 1.7.0 (2026-11-11): human-first holds replace the recorded-video / AI-interview exclusions,
     # plus the pre-interview-evaluation and voice/telephony rules.
-    assert SCREENING_RULESET_VERSION == "1.7.0"
+    # 1.8.0 distinguishes mixed remote regions and required Boston work travel.
+    assert SCREENING_RULESET_VERSION == "1.8.0"
 
 
 # --------------------------------------------------------------------------------------------------

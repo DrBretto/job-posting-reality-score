@@ -1223,6 +1223,23 @@ def render_report(inp: ReportInput) -> tuple[str, dict]:
     ]
     complete_list = strong + review + previously
 
+    # A regional label can warrant verification even when the score does not warrant
+    # shortlisting. Keep this small, inspectable subset of the below-threshold tail
+    # separate. It changes neither fit nor the identities counted as retained.
+    regional_checks = []
+    ranked_ids = {c.job_id for c in ranked}
+    for card in inp.scorecards:
+        detail = card.brett_fit.detail
+        if (card.job_id in ranked_ids or card.excluded or card.job_id not in jobs_by_id
+                or detail.get("geography") != "remote-eligibility-unconfirmed"
+                or not detail.get("title_signals") or not detail.get("role_context_skill_score")):
+            continue
+        screen = _screen(inp, card.job_id)
+        if (screen is not None and screen.outcome == ScreenOutcome.PENDING_CHECK.value
+                and any(hit.rule_id == "location-eligibility" for hit in screen.pending_checks)
+                and _history(inp, card.job_id)[0] == HistoryStatus.NEW):
+            regional_checks.append((card, jobs_by_id[card.job_id]))
+
     # FRESH-FIRST cohort. A highlight, not a filter and not a re-ranking of the complete list:
     # nothing is excluded for being old, and because the complete list below stays fit-ranked, a
     # fresh weak posting cannot outrank a strong one merely for being new.
@@ -1533,6 +1550,16 @@ def render_report(inp: ReportInput) -> tuple[str, dict]:
             lines.append(_row(card, job, inp))
         lines.append("")
 
+    if regional_checks:
+        lines += [
+            "## Additional remote regions to verify", "",
+            "These roles fall below the fit threshold. The posting names a broad region. "
+            "Confirm eligibility from New Hampshire before considering them.", "",
+        ]
+        for card, job in regional_checks:
+            lines.append(_row(card, job, inp))
+        lines.append("")
+
     if previously:
         lines += [
             "## Already prepared, submitted, or set aside", "",
@@ -1770,6 +1797,7 @@ def render_report(inp: ReportInput) -> tuple[str, dict]:
         # infer a disposition for anything absent from a readable section.
         "consumed_job_ids": _consumed_job_ids(inp),
         "complete_candidate_list": [_match_json(c, j, inp) for c, j in complete_list],
+        "regional_eligibility_checks": [_match_json(c, j, inp) for c, j in regional_checks],
         # `top_matches` keeps its original meaning — the ranked best retained candidates — so an
         # existing consumer of the JSON is unaffected. The new three-way split (new / needs-a-check /
         # already in progress) is reported alongside it rather than by redefining this key.

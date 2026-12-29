@@ -1,20 +1,20 @@
 {
   "projection_version": "1.2.0",
-  "built_at": "2026-11-11T15:35:15.845580Z",
+  "built_at": "2026-12-29T14:24:16.516005Z",
   "sources": [
     {
       "key": "workflow",
       "path": "../Infotropy Book/INBOX/Employment Search/APPLICATION_WORKFLOW.md",
-      "sha256": "dccbf3a7c6db4779f7e5731b84fec4298e768739a9778e17bda28b55bf0f8098",
-      "bytes": 44360,
-      "modified_at": "2026-10-28T01:00:14.652668Z"
+      "sha256": "072a30b030a71015b264f132aeded5f1994722fc6befb64791b471d786cb75fe",
+      "bytes": 46583,
+      "modified_at": "2026-11-17T14:38:04.585746Z"
     },
     {
       "key": "preferences",
       "path": "../Infotropy Book/INBOX/Employment Search/SEARCH_PREFERENCES.md",
-      "sha256": "41aeabbbdc5a5dc8c12c3333a3901c98cf2c4983fec7021caa7ce8f1cf091012",
-      "bytes": 6529,
-      "modified_at": "2026-10-28T01:00:14.680876Z"
+      "sha256": "cea9c0155c8d0823ed8b4875368ea7a2aab88cb9e1ae79555cacd29b809f2695",
+      "bytes": 7230,
+      "modified_at": "2026-11-17T14:38:04.606059Z"
     },
     {
       "key": "operating_plan",
@@ -26,16 +26,16 @@
     {
       "key": "candidate_facts",
       "path": "../Infotropy Book/INBOX/Employment Search/CANDIDATE_FACTS.md",
-      "sha256": "e55e8254d403a410c648734bd85367238b6b0d402dad732c6f2b8a7167ae3c07",
-      "bytes": 5751,
-      "modified_at": "2026-10-20T19:50:17.889125Z"
+      "sha256": "86f5254b736b4d3362b57d716f5f33b2cf55721bddd4f01fd146694c7864a6ff",
+      "bytes": 6497,
+      "modified_at": "2026-11-17T14:28:49.927872Z"
     },
     {
       "key": "master_resume",
       "path": "../Infotropy Book/career-factory/outputs/candidates/brett-westerlund/master-resume/MASTER_RESUME.latest.md",
-      "sha256": "5da874c88d86454fa6a822de08c343aa1c37fc12148e3e593d238d31b3818448",
-      "bytes": 13472,
-      "modified_at": "2026-10-07T13:25:59.257941Z"
+      "sha256": "818ef218f0dc3504d4bb4447e8c9e23795666a3768384fee1036f2f9d5653f0b",
+      "bytes": 13579,
+      "modified_at": "2026-11-30T03:33:57.919161Z"
     }
   ],
   "rule_source_map": {
