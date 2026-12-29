@@ -61,12 +61,12 @@ class CompanySignal(BaseModel):
     form: str
     location: str | None = None
     state: str | None = None
-    evidence_kind: str = "financing: SEC Form D notice of an exempt offering (sale has occurred)"
+    evidence_kind: str = "SEC Form D exempt offering notice filed (funding unverified)"
     evidence_url: str
     industry_basis: str = "filer classified the offering as \"Other Technology\" (full-text match)"
     amount: str = "not retrieved — the filing document requires a declared contact in the client "\
                   "User-Agent"
-    mandate: str = "unknown — financing is not evidence of a hiring plan, budget or contract"
+    mandate: str = "unknown — hiring plan, budget and contract unverified"
     status: str = "watchlist"          # watchlist | graduated
     graduated_by: list[str] = Field(default_factory=list)   # job ids of observed openings
     uncertainties: list[str] = Field(default_factory=lambda: [
@@ -90,7 +90,7 @@ class SignalRound(BaseModel):
     signals: list[CompanySignal] = Field(default_factory=list)
     failures: list[str] = Field(default_factory=list)
     limits: list[str] = Field(default_factory=lambda: [
-        "financing evidence only: a watchlist entry is never a candidate",
+        "Form D search results establish filings only. Funding is unverified.",
         "offering amounts and industry codes are in filing documents this client is not "
         "permitted to fetch without a declared contact address (operator decision)",
     ])

@@ -226,6 +226,8 @@ def test_a_financed_company_with_no_opening_stays_on_the_watchlist(world):
     assert northwind["status"] == "graduated" and northwind["graduated_by"]
     md = world.saved_markdown("2026-11-11")
     assert "Pre-opening research watchlist" in md and "mandate unknown" in md
+    assert "Funding is unverified." in md
+    assert lake["evidence_kind"] == "SEC Form D exempt offering notice filed (funding unverified)"
 
 
 # ==================================================================================================

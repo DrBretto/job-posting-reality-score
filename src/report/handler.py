@@ -1547,12 +1547,11 @@ def render_report(inp: ReportInput) -> tuple[str, dict]:
     if watch is not None:
         rows, meta = watch
         lines += [
-            "## Pre-opening research watchlist (financing signals, not openings)", "",
-            f"Companies with a verified SEC Form D financing filing in the last "
+            "## Pre-opening research watchlist (Form D filings)", "",
+            f"Companies with an SEC Form D filing in the last "
             f"{meta.get('lookback_days')} days, classified by the filer as technology "
             f"({meta.get('signals')} companies; {meta.get('graduated')} with an observed opening). "
-            "Financing is not a hiring plan, a budget or a contract: none of these is a candidate "
-            "or an application target until an opening or a paid mandate is evidenced.",
+            "Funding is unverified. Look for an opening or paid mandate before treating a company as a candidate.",
             "",
         ]
         for sig in rows:
