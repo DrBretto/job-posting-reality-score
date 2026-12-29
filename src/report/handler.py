@@ -2500,6 +2500,44 @@ def _runtime_line(runtime: dict) -> str:
     return "Runtime: " + ", ".join(bits) + "."
 
 
+def _emit_source_suspect(inp: ReportInput, now: datetime) -> None:
+    """Log one A6 sample for the current round's confirmed observations, without source labels."""
+    today = now.date().isoformat()
+    start = inp.run_started_at
+    if not (inp.manifest_present and inp.run_id == inp.dt == today
+            and start and start.date() == now.date() and start <= now):
+        return
+
+    # A stale status can survive under current/. Require this round's SUCCESS sentinel as
+    # well as the dated event. A failed or partial fetch has its own report warning.
+    observed = set(inp.expected_sources).intersection(inp.succeeded_sources)
+    holds = set()
+    for event in inp.events:
+        if (event.source_id not in observed or event.run_id != today or event.job_id is not None
+                or not event.as_of.tzinfo or not start <= event.as_of <= now):
+            continue
+        if event.event_type in (ChangeEventType.SOURCE_FETCH_FAILED,
+                                ChangeEventType.SOURCE_RESPONSE_PARTIAL):
+            observed.discard(event.source_id)
+        elif event.event_type == ChangeEventType.SOURCE_SUSPECT:
+            holds.add(event.source_id)
+    if not observed:
+        return  # no observations is different from observing zero holds
+
+    # Embedded Metric Format needs a bare JSON log line. One empty dimension set matches A6.
+    print(json.dumps({
+        "_aws": {
+            "Timestamp": int(now.timestamp() * 1000),
+            "CloudWatchMetrics": [{
+                "Namespace": "JPRS",
+                "Dimensions": [[]],
+                "Metrics": [{"Name": "SourceSuspect", "Unit": "Count", "StorageResolution": 60}],
+            }],
+        },
+        "SourceSuspect": len(holds & observed),
+    }, separators=(",", ":")))
+
+
 def handler(event, context):
     import os
     import time
@@ -2610,6 +2648,12 @@ def handler(event, context):
                 ContentType="application/json",
             )
             digest_delivery = "sent"
+            # Only the first delivery writes the marker. A replay must not count the same
+            # holds again. Telemetry is best effort, after both report files and the marker.
+            try:
+                _emit_source_suspect(inp, datetime.now(timezone.utc))
+            except Exception:
+                pass  # log failures must never cause a retry of a published report
     return {
         "run_health": report_json["run_health"], "dt": dt,
         "expected": len(inp.expected_sources), "succeeded": len(inp.succeeded_sources),

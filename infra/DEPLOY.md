@@ -235,6 +235,20 @@ even if the board returns no jobs or the invocation fails. For A3, check executi
 history, the persisted report and delivery marker. Partial or degraded reports can still
 complete the workflow. Verify inbox receipt separately.
 
+### A6 source coverage
+
+After writing a new delivery marker the report logs one [embedded metric](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch_Embedded_Metric_Format_Specification.html)
+to its existing standard log group. Keep Lambda's plain text log format. A6 reads the daily
+sum of `JPRS/SourceSuspect` with no dimensions. A positive count means one or more
+confirmed boards had removals held. Inspect the report for which boards and why.
+
+A round with observed boards and no holds sends zero. A partial or degraded report still
+counts confirmed observations. No eligible boards, a stale date, a retry with an existing
+marker, or a missing delivery produces no sample. Missing data does not trip A6. Check
+the report and log if a delivered digest with observations has no matching point.
+Notifications follow transitions into ALARM, so a continuing hold can span several
+digests with one notification. Verify at the next scheduled delivery without replaying it.
+
 ## Release gate — compare against what is live, declare any infrastructure change
 
 `scripts/release_preflight.sh <build> <baseline-build> [<recorded-identity> <declared-delta.json>]`
